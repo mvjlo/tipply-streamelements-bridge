@@ -1,0 +1,11 @@
+.deps/
+build/
+build_*/
+release/
+CMakeUserPresets.json
+*.user
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
