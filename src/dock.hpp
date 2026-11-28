@@ -7,6 +7,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QWidget>
+#include <cstdint>
 #include <memory>
 
 class TipplyDock : public QWidget {
@@ -15,6 +16,9 @@ class TipplyDock : public QWidget {
 public:
 	explicit TipplyDock(QWidget *parent = nullptr);
 	~TipplyDock() override;
+
+	void start_if_configured();
+	void stop_bridge();
 
 private:
 	void load_config();

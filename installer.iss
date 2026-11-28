@@ -1,5 +1,5 @@
 #define MyAppName "Tipply to StreamElements Bridge"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "mvjlo"
 #define MyAppURL "https://github.com/mvjlo/tipply-streamelements-bridge"
 

@@ -40,7 +40,7 @@ target_sources(
 )
 
 if(WIN32)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp crypt32)
 endif()
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

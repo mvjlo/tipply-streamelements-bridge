@@ -205,9 +205,12 @@ TipplyDock::TipplyDock(QWidget *parent) : QWidget(parent)
 	test_lbl->setObjectName("SectionLabel");
 	test_lay->addWidget(test_lbl);
 	test_lay->addStretch();
-	for (auto [lbl, amt, msg] : {std::tuple{"5 zł", 5.0, "Test za piątaka"},
-				     std::tuple{"20 zł", 20.0, "Test za dwie dyszki"},
-				     std::tuple{"100 zł", 100.0, "Test za stówę"}}) {
+	for (const auto &item : {std::tuple{"5 zł", 5.0, "Test za piątaka"},
+				  std::tuple{"20 zł", 20.0, "Test za dwie dyszki"},
+				  std::tuple{"100 zł", 100.0, "Test za stówę"}}) {
+		const char *lbl = std::get<0>(item);
+		double amt = std::get<1>(item);
+		const char *msg = std::get<2>(item);
 		auto *btn = new QPushButton(lbl);
 		btn->setObjectName("GhostBtn");
 		connect(btn, &QPushButton::clicked, this, [this, amt, msg]() { fire_test(amt, msg); });
@@ -298,7 +301,7 @@ TipplyDock::TipplyDock(QWidget *parent) : QWidget(parent)
 	};
 	bridge_ = std::make_unique<TipplyBridge>(std::move(cbs));
 
-	auto reset_confirms = [this]() {
+	auto reset_confirm_show = [this]() {
 		if (confirm_show_) {
 			confirm_show_ = false;
 			show_btn_->setText(show_secrets_ ? "Ukryj" : "Pokaż");
@@ -306,6 +309,8 @@ TipplyDock::TipplyDock(QWidget *parent) : QWidget(parent)
 			show_btn_->style()->unpolish(show_btn_);
 			show_btn_->style()->polish(show_btn_);
 		}
+	};
+	auto reset_confirm_clear = [this]() {
 		if (confirm_clear_) {
 			confirm_clear_ = false;
 			clear_btn_->setText("Wyczyść");
@@ -316,13 +321,15 @@ TipplyDock::TipplyDock(QWidget *parent) : QWidget(parent)
 	};
 
 	for (auto *ed : {channel_edit_, jwt_edit_, tipply_edit_}) {
-		connect(ed, &QLineEdit::textEdited, this, [this, reset_confirms]() {
-			reset_confirms();
-			save_config();
+		connect(ed, &QLineEdit::textEdited, this, [reset_confirm_show, reset_confirm_clear]() {
+			reset_confirm_show();
+			reset_confirm_clear();
 		});
+		connect(ed, &QLineEdit::editingFinished, this, [this]() { save_config(); });
 	}
 
-	connect(show_btn_, &QPushButton::clicked, this, [this]() {
+	connect(show_btn_, &QPushButton::clicked, this, [this, reset_confirm_clear]() {
+		reset_confirm_clear();
 		if (show_secrets_) {
 			show_secrets_ = false;
 			confirm_show_ = false;
@@ -347,9 +354,11 @@ TipplyDock::TipplyDock(QWidget *parent) : QWidget(parent)
 		help_box_->setVisible(!help_box_->isVisible());
 	});
 
-	connect(clear_btn_, &QPushButton::clicked, this, [this]() {
+	connect(clear_btn_, &QPushButton::clicked, this, [this, reset_confirm_show]() {
+		reset_confirm_show();
 		if (confirm_clear_) {
 			confirm_clear_ = false;
+			stop_bridge();
 			channel_edit_->clear();
 			jwt_edit_->clear();
 			tipply_edit_->clear();
@@ -386,17 +395,35 @@ TipplyDock::TipplyDock(QWidget *parent) : QWidget(parent)
 
 	load_config();
 	append_log(LogTag::Sys, "Wprowadź dane i uruchom.");
-	if (!channel_edit_->text().trimmed().isEmpty() && !jwt_edit_->text().trimmed().isEmpty() &&
-	    !tipply_edit_->text().trimmed().isEmpty()) {
-		append_log(LogTag::Sys, "Wykryto zapisane dane. Automatyczne uruchamianie...");
-		toggle_running();
-	}
 }
 
 TipplyDock::~TipplyDock()
 {
 	if (bridge_)
 		bridge_->stop();
+}
+
+void TipplyDock::start_if_configured()
+{
+	if (bridge_ && !bridge_->is_running() && !channel_edit_->text().trimmed().isEmpty() &&
+	    !jwt_edit_->text().trimmed().isEmpty() && !tipply_edit_->text().trimmed().isEmpty()) {
+		append_log(LogTag::Sys, "Wykryto zapisane dane. Automatyczne uruchamianie...");
+		toggle_running();
+	}
+}
+
+void TipplyDock::stop_bridge()
+{
+	if (!bridge_)
+		return;
+	bool was_running = bridge_->is_running();
+	bridge_->stop();
+	if (was_running) {
+		master_btn_->setText("Uruchom");
+		master_btn_->setObjectName("MasterStart");
+		master_btn_->style()->unpolish(master_btn_);
+		master_btn_->style()->polish(master_btn_);
+	}
 }
 
 void TipplyDock::load_config()
@@ -409,9 +436,18 @@ void TipplyDock::load_config()
 	if (!data)
 		return;
 	channel_edit_->setText(QString::fromUtf8(obs_data_get_string(data, "channel")));
-	jwt_edit_->setText(QString::fromUtf8(obs_data_get_string(data, "jwt")));
+	std::string raw_jwt = obs_data_get_string(data, "jwt");
+	std::string plain_jwt = unprotect_secret(raw_jwt);
+	jwt_edit_->setText(QString::fromUtf8(plain_jwt.c_str(), (int)plain_jwt.size()));
 	tipply_edit_->setText(QString::fromUtf8(obs_data_get_string(data, "tipply")));
 	obs_data_release(data);
+
+	if (!raw_jwt.empty() && plain_jwt.empty()) {
+		append_log(LogTag::Err,
+			   "Nie udało się odszyfrować zapisanego tokenu JWT. Wklej JWT ponownie.");
+	} else if (!raw_jwt.empty() && raw_jwt.rfind(kDpapiPrefix, 0) != 0 && !plain_jwt.empty()) {
+		save_config();
+	}
 }
 
 void TipplyDock::save_config()
@@ -422,9 +458,17 @@ void TipplyDock::save_config()
 	QFileInfo fi(QString::fromUtf8(path));
 	QDir().mkpath(fi.absolutePath());
 
+	std::string plain_jwt = jwt_edit_->text().toUtf8().toStdString();
+	std::string stored_jwt = plain_jwt.empty() ? std::string() : protect_secret(plain_jwt);
+	if (!plain_jwt.empty() && stored_jwt.empty()) {
+		append_log(LogTag::Err,
+			   "Ostrzeżenie: nie udało się zaszyfrować JWT przez DPAPI - zapisano jawnym tekstem.");
+		stored_jwt = plain_jwt;
+	}
+
 	obs_data_t *data = obs_data_create();
 	obs_data_set_string(data, "channel", channel_edit_->text().toUtf8().constData());
-	obs_data_set_string(data, "jwt", jwt_edit_->text().toUtf8().constData());
+	obs_data_set_string(data, "jwt", stored_jwt.c_str());
 	obs_data_set_string(data, "tipply", tipply_edit_->text().toUtf8().constData());
 	obs_data_save_json_safe(data, path, "tmp", "bak");
 	obs_data_release(data);
@@ -474,7 +518,8 @@ void TipplyDock::toggle_running()
 
 void TipplyDock::fire_test(double amount_pln, const QString &msg)
 {
+	constexpr char kTestNick[] = "mvjlo_";
 	save_config();
-	bridge_->send_test(channel_edit_->text().toStdString(), jwt_edit_->text().toStdString(), "mvjlo_",
+	bridge_->send_test(channel_edit_->text().toStdString(), jwt_edit_->text().toStdString(), kTestNick,
 			   amount_pln, msg.toStdString());
 }
