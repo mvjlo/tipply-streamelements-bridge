@@ -11,7 +11,9 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={code:GetObsPath}
+DefaultDirName={commonappdata}\obs-studio\plugins\tipply-streamelements-bridge
+UsePreviousAppDir=no
+DisableDirPage=yes
 DisableProgramGroupPage=yes
 DirExistsWarning=no
 LicenseFile=LICENSE
@@ -28,11 +30,15 @@ ArchitecturesInstallIn64BitMode=x64compatible
 [Languages]
 Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
 
+[InstallDelete]
+Type: files; Name: "{code:GetLegacyObsPath}\obs-plugins\64bit\tipply-streamelements-bridge.dll"
+Type: files; Name: "{code:GetLegacyObsPath}\tipply-streamelements-bridge.dll"
+
 [Files]
-Source: "build_x64\Release\tipply-streamelements-bridge.dll"; DestDir: "{app}\obs-plugins\64bit"; Flags: ignoreversion
+Source: "build_x64\Release\tipply-streamelements-bridge.dll"; DestDir: "{app}"; Flags: ignoreversion
 
 [Code]
-function GetObsPath(Param: String): String;
+function GetLegacyObsPath(Param: String): String;
 var
   ObsDir: String;
 begin
